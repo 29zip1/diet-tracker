@@ -1,0 +1,99 @@
+@import 'tailwindcss';
+
+/* Cores do Diet Tracker. O verde é o mesmo do app que você usava (#5CB058). */
+@theme {
+  --color-fundo: #ffffff;
+  --color-cartao: #ffffff;
+  --color-cinza: #f3f3f2;
+  --color-cinza2: #e8e8e6;
+  --color-borda: #e6e6e3;
+  --color-linha: #ececea;
+  --color-texto: #1c1c1e;
+  --color-texto2: #6b6b6f;
+  --color-texto3: #9a9a9e;
+  --color-verde: #5cb058;
+  --color-verde-escuro: #3f8f3c;
+  --color-verde-claro: #ecf6eb;
+  --color-trilho: #e8e8e6;
+  --color-vermelho: #d0473e;
+  --color-vermelho-claro: #fdeeed;
+  --color-amarelo: #d99a00;
+  --color-amarelo-claro: #fff6df;
+  --color-azul: #3b7bd9;
+  --color-laranja: #b45309;
+  --color-laranja-claro: #fff7ed;
+  --color-laranja-texto: #7c3a06;
+  --color-aviso: #1c1c1e;
+}
+
+:root {
+  color-scheme: light;
+  --topo-seguro: calc(env(safe-area-inset-top, 0px) + 12px);
+  --base-segura: env(safe-area-inset-bottom, 0px);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--color-fundo);
+  color: var(--color-texto);
+  font-family: -apple-system, system-ui, 'Segoe UI', Roboto, sans-serif;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior-y: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+input,
+textarea,
+select {
+  font-family: inherit;
+  /* 16px ou mais: o iPhone não dá zoom ao tocar no campo */
+  font-size: 17px;
+}
+
+.barra {
+  transition: width 0.35s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .barra,
+  .animar {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+.folha-entrar {
+  animation: folha-sobe 0.22s ease-out;
+}
+@keyframes folha-sobe {
+  from {
+    transform: translateY(40px);
+    opacity: 0.6;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.sem-selecao {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.numeros {
+  font-variant-numeric: tabular-nums;
+}
