@@ -36,14 +36,14 @@ const UNIDADES: [Unidade, string][] = [
   ['colher-sobremesa', 'colher(?:es)?\\s+(?:de\\s+)?sobremesa'],
   ['colher-cha', 'colher(?:es)?\\s+(?:de\\s+)?cha|colherinhas?'],
   ['colher-cafe', 'colher(?:es)?\\s+(?:de\\s+)?cafe'],
-  ['colher-servir', 'colher(?:es)?\\s+(?:de\\s+)?(?:servir|arroz)|colheroes|colherao'],
+  ['colher-servir', 'colher(?:es)?\\s+(?:de\\s+)?(?:servir|arroz(?=\\s+(?:de|do|da)\\s))|colheroes|colherao'],
   ['colher-sopa', 'colher(?:es)?'],
   ['xicara', 'xicaras?(?:\\s+de\\s+cha)?|xic'],
   ['copo', 'copos?(?:\\s+americanos?)?'],
   ['concha', 'conchas?'],
   ['escumadeira', 'escumadeiras?'],
   ['prato', 'pratos?'],
-  ['fatia', 'fatias?'],
+  ['fatia', 'fatias?|rodelas?'],
   ['pedaco', 'pedacos?|bifes?|files?|postas?|filezinhos?'],
   ['porcao', 'porcoes|porcao'],
   ['unidade', 'unidades?|unid|und|un'],
@@ -88,10 +88,43 @@ const REFEICOES_RE: [Refeicao, RegExp][] = [
   ],
 ];
 
+// Expressões de ligação e verbos de comer e beber, que o ditado deixa no meio da frase.
+// Viram separador de item ("e além do mais bebi um café" → ", um café").
+const LIGACOES = new RegExp(
+  [
+    '\\b(?:e\\s+)?(?:eu\\s+)?(?:comi|tomei|bebi|almocei|jantei|lanchei|belisquei|provei)\\b',
+    '\\b(?:e\\s+)?alem\\s+d[eoa]s?\\s+mais\\b',
+    '\\b(?:e\\s+)?alem\\s+d(?:e|o|a|os|as|isso)\\b',
+    '\\b(?:e\\s+)?ainda\\b',
+    '\\b(?:e\\s+)?(?:tambem|depois|ai|entao|tipo assim|mais ou menos)\\b',
+    '\\b(?:e\\s+)?(?:pra|para)\\s+beber\\b',
+    '\\bde\\s+sobremesa\\b',
+  ].join('|'),
+  'g',
+);
+
+/** Apaga trechos do texto (mantendo o tamanho, posição a posição) e põe um separador. */
+function apagar(texto: string, plano: string, re: RegExp, troca: string): [string, string] {
+  let t = texto;
+  let p = plano;
+  re.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(plano))) {
+    if (m[0].length === 0) {
+      re.lastIndex++;
+      continue;
+    }
+    const pre = (troca + ' '.repeat(m[0].length)).slice(0, m[0].length);
+    t = t.slice(0, m.index) + pre + t.slice(m.index + m[0].length);
+    p = p.slice(0, m.index) + pre + p.slice(m.index + m[0].length);
+  }
+  return [t, p];
+}
+
 const ENCHIMENTO = /^(?:e\s+|eu\s+)?(?:comi|tomei|bebi|almocei|jantei|lanchei|foi|teve|tive|hoje|agora|registrar|registra|anota|anotar|adiciona|adicionar|coloca|colocar|mais|tambem|depois|e)\b\s*/;
 
 /** Lê a frase inteira. */
-export function lerFrase(frase: string): FraseLida {
+export function lerFrase(frase: string, conhecido?: (nome: string) => boolean): FraseLida {
   let texto = numerosEmAlgarismos(frase).replace(/\s+/g, ' ').trim();
   let plano = semAcento(texto);
 
@@ -106,25 +139,128 @@ export function lerFrase(frase: string): FraseLida {
       break;
     }
   }
+  // "café 150 ml de café...": o primeiro "café" é a refeição
+  if (!refeicao) {
+    const m = /^\s*cafe(?=\s+\d)/.exec(plano);
+    if (m) {
+      refeicao = 'cafe';
+      texto = ' '.repeat(m[0].length) + texto.slice(m[0].length);
+      plano = semAcento(texto);
+    }
+  }
+
+  [texto, plano] = apagar(texto, plano, LIGACOES, ',');
 
   // Separadores de item: vírgula, ponto e vírgula, quebra de linha, "+", " e ", " mais ",
   // e "com" quando vem uma quantidade depois ("café com 15 g de leite").
   const sep = /\s*(?:[,;\n+]|\.(?=\s|$)|:)\s*|\s+(?:e|mais|tambem|depois)\s+|\s+com\s+(?=\d)/g;
-  const itens: ItemFalado[] = [];
+  const partes: [number, number][] = [];
   let ini = 0;
   let m: RegExpExecArray | null;
-  const partes: [number, number][] = [];
   while ((m = sep.exec(plano))) {
     partes.push([ini, m.index]);
     ini = m.index + m[0].length;
   }
   partes.push([ini, plano.length]);
 
+  const itens: ItemFalado[] = [];
   for (const [a, b] of partes) {
-    const item = lerItem(texto.slice(a, b));
-    if (item) itens.push(item);
+    for (const [c, d] of porQuantidades(plano, a, b)) {
+      for (const trecho of porCom(texto.slice(c, d), conhecido).flatMap((t) => porNomes(t, conhecido))) {
+        const so = soQuantidade(trecho);
+        if (so) {
+          // "pão francês 50 g", "1 melão 150 g": a quantidade é do item anterior
+          const ant = itens[itens.length - 1];
+          if (ant && (ant.quantidade === null || ant.unidade === 'unidade' || ant.unidade === 'fatia')) {
+            ant.quantidade = so.quantidade;
+            ant.unidade = so.unidade;
+            ant.texto = `${ant.texto} ${trecho.trim()}`;
+          }
+          continue;
+        }
+        const item = lerItem(trecho);
+        if (item) itens.push(item);
+      }
+    }
   }
   return { refeicao, itens };
+}
+
+/** Cada quantidade nova no meio do trecho começa um item novo ("120 g de arroz 80 g de feijão"). */
+function porQuantidades(plano: string, a: number, b: number): [number, number][] {
+  const r: [number, number][] = [];
+  const trecho = plano.slice(a, b);
+  const re = /(^|\s)(\d+(?:\.\d+)?)\s*(?=[a-z%]|$)/g;
+  let inicio = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(trecho))) {
+    const pos = m.index + m[1].length;
+    if (pos === 0 || trecho.slice(inicio, pos).trim() === '') continue;
+    const antes = trecho.slice(0, pos).trim().split(/\s+/).pop() ?? '';
+    const depois = trecho.slice(pos + m[2].length).trim().split(/\s+/)[0] ?? '';
+    // "pão de 7 grãos", "omelete de 2 ovos", "integral 12 grãos", "leite 2%"
+    if (/^(?:de|do|da|dos|das|x)$/.test(antes)) continue;
+    if (/^(?:graos?|%|anos?|horas?|minutos?|min|cereais|camadas?)$/.test(depois)) continue;
+    r.push([a + inicio, a + pos]);
+    inicio = pos;
+  }
+  r.push([a + inicio, b]);
+  return r;
+}
+
+/**
+ * "pão na chapa com manteiga" são dois itens; "café com leite" e "café com açúcar" são um só
+ * (quando o nome junto é um alimento conhecido).
+ */
+function porCom(trecho: string, conhecido?: (nome: string) => boolean): string[] {
+  const plano = semAcento(trecho);
+  const m = /\s+com\s+(?!\d)/.exec(plano);
+  if (!m) return [trecho];
+  const antes = trecho.slice(0, m.index);
+  const depois = trecho.slice(m.index + m[0].length);
+  if (!depois.trim() || !antes.trim()) return [trecho];
+  const it = lerItem(trecho);
+  if (!it || !conhecido || conhecido(it.nome)) return [trecho];
+  return [antes, ...porCom(depois, conhecido)];
+}
+
+/**
+ * "arroz feijão bife": nomes conhecidos falados em sequência, sem "e" nem vírgula, viram itens
+ * separados. Só separa quando cada pedaço é um alimento conhecido e o nome inteiro não é.
+ */
+function porNomes(trecho: string, conhecido?: (nome: string) => boolean): string[] {
+  if (!conhecido) return [trecho];
+  const it = lerItem(trecho);
+  if (!it || it.nome.split(/\s+/).length < 2 || conhecido(it.nome)) return [trecho];
+  const ps = it.nome.split(/\s+/);
+  // menor número de pedaços em que todos são conhecidos
+  const melhor: (string[] | null)[] = new Array(ps.length + 1).fill(null);
+  melhor[0] = [];
+  for (let i = 1; i <= ps.length; i++) {
+    for (let j = 0; j < i; j++) {
+      const prev = melhor[j];
+      if (!prev) continue;
+      const pedaco = ps.slice(j, i).join(' ');
+      if (/^(?:de|do|da|dos|das|com|sem|e|em|no|na)$/i.test(ps[j]) || /^(?:de|do|da|dos|das|com|sem|e|em|no|na)$/i.test(ps[i - 1])) continue;
+      if (!conhecido(pedaco)) continue;
+      const cand = [...prev, pedaco];
+      if (!melhor[i] || cand.length < melhor[i]!.length) melhor[i] = cand;
+    }
+  }
+  const r = melhor[ps.length];
+  if (!r || r.length < 2) return [trecho];
+  // a quantidade falada fica com o primeiro alimento
+  const inicio = trecho.slice(0, trecho.length - it.nome.length - (trecho.length - trecho.trimEnd().length));
+  return [inicio + r[0], ...r.slice(1)];
+}
+
+/** Trecho que é só quantidade e unidade ("150 g", "2 rodelas"), sem alimento. */
+function soQuantidade(trecho: string): { quantidade: number; unidade: Unidade } | null {
+  const plano = semAcento(trecho).trim();
+  const m = new RegExp(`^(\\d+(?:\\.\\d+)?)\\s*(${UNIDADE_RE})$`).exec(plano);
+  if (!m) return null;
+  const unidade = qualUnidade(m[2]);
+  return unidade ? { quantidade: Number(m[1]), unidade } : null;
 }
 
 /** Lê um item: "120 g de soja", "2 ovos", "pão francês 50g", "arroz". */
@@ -145,7 +281,7 @@ export function lerItem(trechoOriginal: string): ItemFalado | null {
   const TAM = `(?:\\s+(${TAMANHOS}))?`;
 
   // 1) quantidade antes: "120 g de soja", "2 colheres de sopa cheias de arroz", "2 ovos", "120g soja"
-  let m = new RegExp(`^${NUM}\\s*(?:x\\s*)?(?:(${UNIDADE_RE})\\b${TAM}${PREP}${TAM})?\\s*(.*)$`).exec(plano);
+  let m = new RegExp(`^${NUM}\\s*(?:x(?![a-z])\\s*)?(?:(${UNIDADE_RE})\\b${TAM}${PREP}${TAM})?\\s*(.*)$`).exec(plano);
   if (m) {
     const quantidade = Number(m[1]);
     const unidade = m[2] ? qualUnidade(m[2]) : null;
@@ -208,7 +344,16 @@ function limparNome(nome: string): string {
     n = n.slice(mi[0].length);
     p = semAcento(n);
   }
-  n = n.replace(/[\s.!?]+$/, '').trim();
+  // "abacaxi em rodelas", "manga picada": o jeito de cortar não muda o alimento
+  const corte = /\s+(?:em\s+(?:rodelas?|fatias?|cubos?|pedacos?|tiras?|bolinhas?)|picad[oa]s?|cortad[oa]s?|fatiad[oa]s?)\b/g;
+  let pc = semAcento(n);
+  let mc: RegExpExecArray | null;
+  while ((mc = corte.exec(pc))) {
+    n = n.slice(0, mc.index) + n.slice(mc.index + mc[0].length);
+    pc = semAcento(n);
+    corte.lastIndex = mc.index;
+  }
+  n = n.replace(/[\s.!?,]+$/, '').replace(/^[\s,]+/, '').trim();
   return n;
 }
 

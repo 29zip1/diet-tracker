@@ -3,6 +3,7 @@
 import type { Macros, Refeicao } from '../types';
 import { opcoesParaPerguntar, type AlimentoBusca, type IndiceAlimentos, type Resultado } from './busca';
 import { lerFrase, type ItemFalado, type Unidade } from './parser';
+import { chaveDeTexto } from './texto';
 import { calcularMacros, resolverQuantidade, UNIDADES_PESO } from './quantidade';
 
 export interface ItemConfirmacao {
@@ -24,6 +25,8 @@ export interface ItemConfirmacao {
   aviso?: string;
   /** A quantidade veio da última vez, porque você não disse. */
   quantidadeDaUltimaVez?: boolean;
+  /** Palavras que sobraram do nome e podem ser a marca ("ce pe", "camponesa"). */
+  marcaPossivel?: string;
 }
 
 export interface Confirmacao {
@@ -39,7 +42,7 @@ export function prepararConfirmacao(
   indice: IndiceAlimentos,
   opcoes: { usos?: Map<string, number>; medidasAprendidas?: Map<string, number> } = {},
 ): Confirmacao {
-  const lida = lerFrase(frase);
+  const lida = lerFrase(frase, (nome) => indice.ehConhecido(nome));
   return {
     refeicao: lida.refeicao,
     itens: lida.itens.map((f) => montarItem(f, indice, opcoes)),
@@ -51,8 +54,39 @@ export function montarItem(
   indice: IndiceAlimentos,
   opcoes: { usos?: Map<string, number>; medidasAprendidas?: Map<string, number> } = {},
 ): ItemConfirmacao {
-  const resultados: Resultado[] = indice.buscar(falado.nome, { limite: 12, usos: opcoes.usos });
-  const duvida = opcoesParaPerguntar(falado.nome, resultados);
+  let nomeBusca = falado.nome;
+  let resultados: Resultado[] = indice.buscar(nomeBusca, { limite: 12, usos: opcoes.usos });
+  let marcaPossivel: string | undefined;
+  if (resultados.length === 0) {
+    // "ketchup ce pe": tira palavras do fim até achar; o que sobrou pode ser a marca
+    const ps = falado.nome.split(/\s+/);
+    for (let k = ps.length - 1; k >= 1 && resultados.length === 0; k--) {
+      const tentativa = ps.slice(0, k).join(' ');
+      if (/^(?:de|do|da|com|sem|e)$/i.test(ps[k - 1]) || chaveDeTexto(ps[k - 1]).length <= 2) continue;
+      resultados = indice.buscar(tentativa, { limite: 12, usos: opcoes.usos });
+      if (resultados.length > 0) {
+        nomeBusca = tentativa;
+        marcaPossivel = ps.slice(k).join(' ');
+      }
+    }
+  } else {
+    // "leite em pó desnatado camponesa", "ketchup cepêra": palavras que não existem na tabela são marca
+    const fora = new Set(indice.foraDaTabela(falado.nome));
+    if (fora.size > 0) {
+      // pega do fim para trás as palavras fora da tabela e as sílabas soltas do ditado ("ce pe")
+      const ws = falado.nome.split(/\s+/);
+      let k = ws.length;
+      while (k > 1) {
+        const c = chaveDeTexto(ws[k - 1]);
+        if (c && (fora.has(c) || c.length <= 2)) k--;
+        else break;
+      }
+      const sobra = ws.slice(k).filter((w) => chaveDeTexto(w));
+      if (sobra.some((w) => fora.has(chaveDeTexto(w)))) marcaPossivel = sobra.join(' ');
+      else marcaPossivel = ws.filter((w) => fora.has(chaveDeTexto(w))).join(' ') || undefined;
+    }
+  }
+  const duvida = opcoesParaPerguntar(nomeBusca, resultados);
   const item: ItemConfirmacao = {
     id: novoId(),
     falado,
@@ -65,6 +99,7 @@ export function montarItem(
     gramas: null,
     quantidadeTexto: '',
     macros: null,
+    marcaPossivel,
   };
   if (resultados.length === 0) {
     item.aviso = 'Não encontrei este alimento. Toque para buscar ou cadastrar.';

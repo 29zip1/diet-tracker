@@ -60,6 +60,52 @@ export function singular(p: string): string {
   return p;
 }
 
+// Grafias e nomes populares que a tabela escreve de outro jeito. Valem dos dois
+// lados (o que você fala e o nome da tabela), então "mussarela" acha "muçarela".
+// A chave e o valor já estão sem acento e no singular.
+const SINONIMOS: Record<string, string> = {
+  mussarela: 'mucarela', muzzarela: 'mucarela', muzarela: 'mucarela', mozarela: 'mucarela',
+  mozzarella: 'mucarela', mozzarela: 'mucarela', muzzarella: 'mucarela', mussarella: 'mucarela',
+  ketchup: 'catchup', katchup: 'catchup', catchups: 'catchup', ketchap: 'catchup',
+  aipim: 'mandioca', macaxeira: 'mandioca',
+  jerimum: 'abobora', xuxu: 'chuchu', abacachi: 'abacaxi',
+  bolacha: 'biscoito', espaguete: 'macarrao', spaghetti: 'macarrao', talharim: 'macarrao', penne: 'macarrao',
+  esfiha: 'esfirra', esfira: 'esfirra', esfirha: 'esfirra', espiha: 'esfirra',
+  jaba: 'charque', iogurt: 'iogurte', yogurt: 'iogurte', yogurte: 'iogurte', danone: 'iogurte',
+  requeijao: 'requeijao', strogonoff: 'estrogonofe', stroganoff: 'estrogonofe', estrogonof: 'estrogonofe',
+  kibe: 'quibe', hamburguer: 'hamburguer', hamburger: 'hamburguer', xburguer: 'hamburguer',
+  shoyo: 'shoyu', shoyou: 'shoyu', mexerica: 'tangerina', bergamota: 'tangerina', ponkan: 'tangerina',
+  aveia: 'aveia', granola: 'granola', omelete: 'omelete', omelet: 'omelete', omeleti: 'omelete',
+  queijadinha: 'queijadinha', presuntada: 'apresuntado', peru: 'peru', cuzcuz: 'cuscuz', cuscus: 'cuscuz',
+  maizena: 'amido', maisena: 'amido', expresso: 'espresso', capuccino: 'cappuccino', capuchino: 'cappuccino',
+  cappucino: 'cappuccino', kiwi: 'kiwi', quiui: 'kiwi', abobrinha: 'abobrinha', pinga: 'aguardente',
+  cachaca: 'aguardente', biscoit: 'biscoito', bisnaguinha: 'bisnaguinha', sucrilho: 'sucrilho',
+  mussarelas: 'mucarela', frango: 'frango', galinha: 'frango', manga: 'manga',
+};
+
+/** Troca grafias populares pela forma usada na tabela. */
+export function sinonimo(p: string): string {
+  return SINONIMOS[p] ?? p;
+}
+
+/**
+ * Chave de som, para tolerar o ditado e a grafia: "cepera"/"sepera", "camponeza"/"camponesa",
+ * "xuxu"/"chuchu". Não é para mostrar, só para comparar.
+ */
+export function fonetica(p: string): string {
+  return p
+    .replace(/ph/g, 'f')
+    .replace(/ch|sh/g, 'x')
+    .replace(/qu|k/g, 'c')
+    .replace(/ç/g, 's')
+    .replace(/c(?=[ei])/g, 's')
+    .replace(/ss|z/g, 's')
+    .replace(/y/g, 'i')
+    .replace(/w/g, 'u')
+    .replace(/h/g, '')
+    .replace(/(.)\1+/g, '$1');
+}
+
 const IGNORAR = new Set([
   'de', 'do', 'da', 'dos', 'das', 'em', 'no', 'na', 'nos', 'nas', 'o', 'a', 'os', 'as', 'e',
   'um', 'uma', 'p', 'para', 'ao', 'aos', 'tipo', 'ou', 'com', 'por', 'pelo', 'pela', 'que',
@@ -70,17 +116,21 @@ const IGNORAR = new Set([
  * para "sem açúcar" não casar com "com açúcar".
  */
 export function palavras(texto: string): string[] {
-  const lista = normalizar(texto).split(' ').filter(Boolean);
+  const lista = normalizar(texto)
+    .replace(/\bcastanhas? do para\b/g, 'castanha brasil')
+    .replace(/\bleite de amendoas?\b/g, 'bebida amendoa')
+    .split(' ')
+    .filter(Boolean);
   const r: string[] = [];
   for (let i = 0; i < lista.length; i++) {
     const p = lista[i];
     if (p === 'sem' && i + 1 < lista.length) {
-      r.push('sem_' + singular(lista[i + 1]));
+      r.push('sem_' + sinonimo(singular(lista[i + 1])));
       i++;
       continue;
     }
     if (IGNORAR.has(p)) continue;
-    r.push(singular(p));
+    r.push(sinonimo(singular(p)));
   }
   return r;
 }
@@ -93,6 +143,7 @@ export function chaveDeTexto(texto: string): string {
 /** Distância de edição curta, para tolerar um erro de digitação ou de ditado. */
 export function parecido(a: string, b: string): boolean {
   if (a === b) return true;
+  if (a.length >= 4 && b.length >= 4 && fonetica(a) === fonetica(b)) return true;
   if (Math.abs(a.length - b.length) > 1 || a.length < 5) return false;
   // permite uma troca, inclusão ou remoção
   let i = 0;
