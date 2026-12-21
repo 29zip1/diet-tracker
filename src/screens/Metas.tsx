@@ -20,6 +20,9 @@ import { FormMeta } from '../components/FormMeta';
 import { FormReceita } from '../components/FormReceita';
 import { SecaoBackup } from '../components/SecaoBackup';
 import { Botao, Cartao, Pagina, Vazio } from '../components/ui';
+import { FormRefeicaoSalva } from '../components/FormRefeicaoSalva';
+import { useNomes } from '../hooks/useNomes';
+import { nomeParaMostrar } from '../services/nomes';
 
 type Subpagina = 'alimentos' | 'receitas' | 'salvas' | 'lembretes' | 'ajustes' | null;
 
@@ -135,15 +138,15 @@ export default function Metas({ hoje, config, atualizacao, mostrarAviso }: Props
       </div>
 
       <p className="mt-4 text-center text-[12px] leading-snug text-texto3">
-        Diet Tracker {__APP_VERSION__} · Alimentos: Tabela Brasileira de Composição de Alimentos (TBCA), USP/FoRC. Código de barras: Open Food Facts.
+        Diet Tracker {__APP_VERSION__} · Alimentos: TBCA (USP/FoRC) e TACO (Unicamp). Produtos de marca: Open Food Facts.
       </p>
 
       {form && <FormMeta base={form.base} editar={form.editar} hoje={hoje} aoFechar={() => setForm(null)} aoSalvo={() => setForm(null)} />}
       {pagina === 'alimentos' && <MeusAlimentos hoje={hoje} tipo="alimento" aoVoltar={() => setPagina(null)} mostrarAviso={mostrarAviso} />}
       {pagina === 'receitas' && <MeusAlimentos hoje={hoje} tipo="receita" aoVoltar={() => setPagina(null)} mostrarAviso={mostrarAviso} />}
-      {pagina === 'salvas' && <RefeicoesSalvas aoVoltar={() => setPagina(null)} />}
+      {pagina === 'salvas' && <RefeicoesSalvas hoje={hoje} aoVoltar={() => setPagina(null)} />}
       {pagina === 'lembretes' && <Lembretes config={config} aoVoltar={() => setPagina(null)} />}
-      {pagina === 'ajustes' && <Ajustes config={config} atualizacao={atualizacao} aoVoltar={() => setPagina(null)} />}
+      {pagina === 'ajustes' && <Ajustes config={config} atualizacao={atualizacao} metaKcal={atual?.kcal ?? null} aoVoltar={() => setPagina(null)} />}
     </div>
   );
 }
@@ -249,12 +252,26 @@ function MeusAlimentos({ hoje, tipo, aoVoltar, mostrarAviso }: { hoje: string; t
   );
 }
 
-function RefeicoesSalvas({ aoVoltar }: { aoVoltar: () => void }) {
+function RefeicoesSalvas({ aoVoltar, hoje }: { aoVoltar: () => void; hoje: DataLocal }) {
   const salvas = useLive(async () => (await db.salvas.toArray()).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')), [], [] as RefeicaoSalva[]);
   const [aberta, setAberta] = useState<string | null>(null);
+  const [editando, setEditando] = useState<RefeicaoSalva | 'nova' | null>(null);
+  const nomes = useNomes();
+  if (editando) return <FormRefeicaoSalva existente={editando === 'nova' ? undefined : editando} hoje={hoje} aoFechar={() => setEditando(null)} />;
   return (
-    <Pagina titulo="Refeições salvas" aoVoltar={aoVoltar}>
-      <p className="mb-3 text-[14px] text-texto2">Para salvar, abra uma refeição na tela Hoje e toque em “Salvar refeição”. Para usar, toque em Repetir na tela Hoje.</p>
+    <Pagina
+      titulo="Refeições salvas"
+      aoVoltar={aoVoltar}
+      acao={
+        <button type="button" onClick={() => setEditando('nova')} className="flex h-11 items-center gap-1 px-2 text-[16px] font-semibold text-verde-escuro">
+          <Plus size={18} aria-hidden="true" /> Nova
+        </button>
+      }
+    >
+      <p className="mb-3 text-[14px] text-texto2">Monte aqui as refeições que você repete. Para usar, toque em Repetir na tela Hoje.</p>
+      <Botao variante="contorno" className="mb-3 w-full" onClick={() => setEditando('nova')}>
+        Nova refeição
+      </Botao>
       {salvas.length === 0 && <Vazio>Nenhuma refeição salva.</Vazio>}
       <ul>
         {salvas.map((s) => {
@@ -265,7 +282,7 @@ function RefeicoesSalvas({ aoVoltar }: { aoVoltar: () => void }) {
                 <button type="button" onClick={() => setAberta(aberta === s.id ? null : s.id)} className="min-w-0 flex-1 text-left">
                   <span className="block text-[16px] font-semibold">{s.nome}</span>
                   <span className="numeros block text-[13px] text-texto2">
-                    {s.itens.length} itens · {inteiro(t.kcal)} kcal · P {fmtG(t.prot)} g
+                    {s.itens.length} itens · {inteiro(t.kcal)} kcal · P {fmtG(t.prot)} g · C {fmtG(t.carb)} g · G {fmtG(t.gord)} g
                   </span>
                 </button>
                 <button
@@ -278,13 +295,18 @@ function RefeicoesSalvas({ aoVoltar }: { aoVoltar: () => void }) {
                 </button>
               </div>
               {aberta === s.id && (
-                <ul className="mt-2 rounded-2xl bg-cinza p-3 text-[14px]">
-                  {s.itens.map((i, k) => (
-                    <li key={k} className="py-1">
-                      {i.nome} · {i.quantidadeTexto} · {inteiro(i.macros.kcal)} kcal
-                    </li>
-                  ))}
-                </ul>
+                <div className="mt-2 rounded-2xl bg-cinza p-3 text-[14px]">
+                  <ul>
+                    {s.itens.map((i, k) => (
+                      <li key={k} className="py-1">
+                        {nomeParaMostrar(i.ref, i.nome, nomes)} · {i.quantidadeTexto} · {inteiro(i.macros.kcal)} kcal
+                      </li>
+                    ))}
+                  </ul>
+                  <Botao variante="contorno" className="mt-2 !min-h-10 w-full !text-[14px]" onClick={() => setEditando(s)}>
+                    Editar
+                  </Botao>
+                </div>
               )}
             </li>
           );
@@ -395,7 +417,7 @@ function Lembretes({ config, aoVoltar }: { config: ConfigApp; aoVoltar: () => vo
   );
 }
 
-function Ajustes({ config, atualizacao, aoVoltar }: { config: ConfigApp; atualizacao: Atualizacao; aoVoltar: () => void }) {
+function Ajustes({ config, atualizacao, aoVoltar, metaKcal }: { config: ConfigApp; atualizacao: Atualizacao; aoVoltar: () => void; metaKcal: number | null }) {
   const [agua, setAgua] = useState(config.aguaBotoes.map(String));
   const [armazenamento, setArmazenamento] = useState<StatusArmazenamento | null>(null);
   useEffect(() => {
@@ -415,28 +437,24 @@ function Ajustes({ config, atualizacao, aoVoltar }: { config: ConfigApp; atualiz
     <Pagina titulo="Ajustes" aoVoltar={aoVoltar}>
       <Cartao>
         <h2 className="text-[17px] font-semibold">Cores da tela Semana</h2>
-        {linha(
-          'Verde até',
-          <select value={config.margemVerde} onChange={(e) => void salvarConfig({ margemVerde: Number(e.target.value) })} className={sel} aria-label="Margem verde">
-            {[3, 5, 7, 10].map((n) => (
-              <option key={n} value={n}>
-                {n}% da meta
-              </option>
-            ))}
-          </select>,
-          'Acima ou abaixo da meta de calorias.',
-        )}
-        {linha(
-          'Amarelo até',
-          <select value={config.margemAmarela} onChange={(e) => void salvarConfig({ margemAmarela: Number(e.target.value) })} className={sel} aria-label="Margem amarela">
-            {[8, 10, 15, 20].map((n) => (
-              <option key={n} value={n}>
-                {n}% da meta
-              </option>
-            ))}
-          </select>,
-          'Além disso, o dia fica vermelho. Vale perguntar à nutricionista qual folga ela aceita.',
-        )}
+        <SeletorMargem
+          titulo="Verde até"
+          valor={config.margemVerde}
+          minimo={1}
+          maximo={20}
+          metaKcal={metaKcal}
+          ajuda="Acima ou abaixo da meta de calorias."
+          aoMudar={(v) => void salvarConfig({ margemVerde: v, margemAmarela: Math.max(config.margemAmarela, v + 1) })}
+        />
+        <SeletorMargem
+          titulo="Amarelo até"
+          valor={config.margemAmarela}
+          minimo={2}
+          maximo={30}
+          metaKcal={metaKcal}
+          ajuda="Além disso, o dia fica vermelho. O amarelo fica sempre acima do verde."
+          aoMudar={(v) => void salvarConfig({ margemAmarela: v, margemVerde: Math.min(config.margemVerde, v - 1) })}
+        />
       </Cartao>
 
       <Cartao className="mt-3">
@@ -503,10 +521,76 @@ function Ajustes({ config, atualizacao, aoVoltar }: { config: ConfigApp; atualiz
           25/10/2026. Carboidrato = carboidrato total.
         </p>
         <p className="mt-2 text-[14px] leading-snug text-texto2">
-          Código de barras: Open Food Facts, base aberta feita por voluntários (licença ODbL). Só é consultada quando você lê um código ou pede para buscar na
-          internet; nenhum dado seu é enviado além do código ou do texto buscado.
+          Tabela Brasileira de Composição de Alimentos (TACO), 4ª edição revisada e ampliada. NEPA/UNICAMP, Campinas, 2011. O app usa só os 78 alimentos da TACO
+          que a TBCA não tem (variedades de frutas, cortes de carne, peixes e alguns industrializados); cada um mostra “TACO” ao lado.
+        </p>
+        <p className="mt-2 text-[14px] leading-snug text-texto2">
+          Três itens que nenhuma das duas tabelas tem são calculados pelo app com valores da TBCA, e o nome diz de onde vêm: crepioca (ovo e tapioca), nectarina
+          (valores do pêssego) e batata palha (valores da batata chips).
+        </p>
+        <p className="mt-2 text-[14px] leading-snug text-texto2">
+          Produtos de marca e código de barras: Open Food Facts, base aberta feita por voluntários (licença ODbL). É consultada quando você lê um código, busca
+          marcas na internet, ou quando um alimento não está nas tabelas. Os números passam por uma conferência (calorias × macros, kJ × kcal, sal possível) e o
+          que não passa aparece em laranja para você conferir com o rótulo. Nenhum dado seu é enviado além do código ou do texto buscado.
         </p>
       </Cartao>
     </Pagina>
+  );
+}
+
+function SeletorMargem({
+  titulo,
+  valor,
+  minimo,
+  maximo,
+  metaKcal,
+  ajuda,
+  aoMudar,
+}: {
+  titulo: string;
+  valor: number;
+  minimo: number;
+  maximo: number;
+  metaKcal: number | null;
+  ajuda: string;
+  aoMudar: (v: number) => void;
+}) {
+  const [texto, setTexto] = useState(String(valor));
+  useEffect(() => setTexto(String(valor)), [valor]);
+  const mudar = (v: number) => aoMudar(Math.max(minimo, Math.min(maximo, Math.round(v))));
+  const botao = 'flex size-11 items-center justify-center rounded-full bg-cinza text-[22px] font-semibold active:bg-cinza2 disabled:opacity-30';
+  return (
+    <div className="border-b border-linha py-3 last:border-b-0">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-[16px]">{titulo}</span>
+        <div className="flex items-center gap-2">
+          <button type="button" className={botao} aria-label={`Diminuir ${titulo}`} disabled={valor <= minimo} onClick={() => mudar(valor - 1)}>
+            −
+          </button>
+          <label className="flex h-11 w-[64px] items-center justify-center rounded-xl bg-cinza">
+            <input
+              inputMode="numeric"
+              value={texto}
+              onChange={(e) => setTexto(e.target.value.replace(/\D/g, ''))}
+              onBlur={() => {
+                const n = Number(texto);
+                if (n > 0) mudar(n);
+                else setTexto(String(valor));
+              }}
+              className="w-8 bg-transparent text-right text-[17px] outline-none"
+              aria-label={`${titulo} em porcentagem`}
+            />
+            <span className="text-[16px]">%</span>
+          </label>
+          <button type="button" className={botao} aria-label={`Aumentar ${titulo}`} disabled={valor >= maximo} onClick={() => mudar(valor + 1)}>
+            +
+          </button>
+        </div>
+      </div>
+      <p className="numeros mt-1 text-[13px] text-texto2">
+        {metaKcal ? `${valor}% · ±${inteiro((metaKcal * valor) / 100)} kcal com a meta de ${inteiro(metaKcal)} kcal. ` : ''}
+        {ajuda}
+      </p>
+    </div>
   );
 }

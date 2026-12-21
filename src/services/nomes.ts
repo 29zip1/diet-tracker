@@ -77,6 +77,42 @@ const FIXOS: Record<string, string> = {
   BRC0486E: 'Tilápia grelhada',
   BRC0898A: 'Granola',
   BRC0906B: 'Tapioca',
+  BRC0030L: 'Ketchup (catchup)',
+  BRC0189T: 'Shoyu',
+  BRC0059G: 'Muçarela',
+  BRC0048G: 'Queijo coalho',
+  BRC0064G: 'Queijo prato',
+  BRC0004J: 'Clara de ovo cozida',
+  BRC0008J: 'Gema de ovo',
+  BRC0043T: 'Leite de soja',
+  BRC0003A: 'Pão de forma',
+  BRC0170A: 'Torrada integral',
+  BRC0014C: 'Goiaba',
+  BRC0005C: 'Ameixa',
+  BRC0032C: 'Tangerina (mexerica)',
+  BRC0025C: 'Manga',
+  BRC0030C: 'Pera',
+  BRC0583B: 'Salada de alface',
+  BRC0561B: 'Salada de tomate',
+  BRC0492E: 'Peixe cru (média)',
+  BRC0053B: 'Mandioca cozida',
+  BRC0045H: 'Cappuccino sem açúcar',
+  BRC0044H: 'Café com leite sem açúcar',
+  BRC0043H: 'Café com leite com açúcar',
+  BRC0015H: 'Chá sem açúcar',
+  BRC0028H: 'Refrigerante',
+  BRC0030H: 'Refrigerante cola',
+  BRC0049N: 'Refrigerante cola zero',
+  BRC0727F: 'Carne bovina (de primeira)',
+  BRC0023F: 'Bife de contrafilé grelhado',
+  BRC0613F: 'Alcatra grelhada',
+  BRC0089B: 'Farofa',
+  BRC0876B: 'Mandioquinha cozida',
+  BRC0010K: 'Brigadeiro',
+  BRC0225A: 'Pizza de muçarela',
+  BRC0165A: 'Pastel frito',
+  BRC0439A: 'Esfirra',
+  BRC0407A: 'Macarrão instantâneo (miojo)',
 };
 
 export function definirNomeFixo(codigo: string, nome: string) {
@@ -160,4 +196,15 @@ export function nomeCurto(descricao: string, opcoes: { codigo?: string; marca?: 
   nome = nome.replace(/\b(minas|parma|brasil|tahiti|pera|park|williams)\b/g, (m) => (m === 'pera' || m === 'park' || m === 'williams' || m === 'tahiti' ? m : m.charAt(0).toUpperCase() + m.slice(1)));
   if (opcoes.marca) nome += ` (${opcoes.marca})`;
   return nome || descricao;
+}
+
+/** Nome para mostrar de um alimento usado num registro ou numa refeição salva. */
+export function nomeParaMostrar(
+  ref: { tipo: string; codigo?: string; id?: string },
+  nomeCompleto: string,
+  nomes?: Record<string, string>,
+  marca?: string,
+): string {
+  if (ref.tipo === 'tbca' && ref.codigo) return nomes?.[ref.codigo] ?? nomeCurto(nomeCompleto, { codigo: ref.codigo, marca });
+  return nomeCompleto;
 }

@@ -35,6 +35,8 @@ export interface AlimentoBusca {
   detalhe?: string;
   por100: Macros;
   fibra?: number;
+  /** Outros valores do rótulo (só nos seus alimentos e produtos de marca). */
+  extras?: Alimento['extras'];
   base: 'g' | 'ml';
   medidas: Medida[];
   origem: 'tbca' | 'meu' | 'receita';
@@ -186,6 +188,7 @@ export function deMeuAlimento(a: Alimento): AlimentoBusca {
     detalhe: [a.marca, a.tipo === 'receita' ? 'Receita' : 'Meu alimento'].filter(Boolean).join(' · '),
     por100: a.por100,
     fibra: a.fibra,
+    extras: a.extras,
     base: a.base,
     medidas: a.medidas,
     origem: a.tipo === 'receita' ? 'receita' : 'meu',

@@ -1,3 +1,4 @@
+import { lerRotuloDaFoto } from '../src/services/rotuloFoto';
 import 'fake-indexeddb/auto';
 import { describe, expect, it, beforeEach } from 'vitest';
 import { BancoDieta } from '../src/database/db';
@@ -181,5 +182,104 @@ describe('backup', () => {
   it('planilha', () => {
     const csv = gerarCsv([reg('a')]);
     expect(csv).toContain('20/12/2026;Café da manhã;Pão francês;50 g;50;150;4,9;29,5;1,1');
+  });
+});
+
+// ---------- 1.1: conferência do Open Food Facts (casos reais de 20/12/2026) ----------
+
+describe('Open Food Facts: conferência dos números', () => {
+  it('Nescau só com valores do preparado: incompleto, nunca 0', () => {
+    const p = converterProduto({
+      code: '7891000412855',
+      product_name: 'Achocolatado em pó Nescau',
+      nutriments: { 'energy-kcal_prepared_100g': 86, 'proteins_prepared_100g': 3.5, 'carbohydrates_prepared_100g': 13, 'fat_prepared_100g': 2.1 },
+    })!;
+    expect(p.incompleto).toBe(true);
+    expect(p.soPreparado).toBe(true);
+  });
+  it('Nescau com valor do preparado no lugar do pó: aviso', () => {
+    const p = converterProduto({ product_name: 'Achocolatado em pó Nescau 550 g Refil', nutriments: { 'energy-kcal_100g': 86, proteins_100g: 3.5, carbohydrates_100g: 13, fat_100g: 2.1 } })!;
+    expect(p.avisos.length).toBeGreaterThan(0);
+  });
+  it('Nescau com 51 g de sal: aviso', () => {
+    const p = converterProduto({ product_name: 'Achocolatado em pó Nescau', nutriments: { 'energy-kcal_100g': 69, proteins_100g: 0.6, carbohydrates_100g: 16, fat_100g: 0.3, salt_100g: 51 } })!;
+    expect(p.avisos.some((a) => a.includes('sal'))).toBe(true);
+  });
+  it('Ketchup Cepêra com kcal e kJ que não batem: aviso', () => {
+    const p = converterProduto({ product_name: 'Ketchup Original Cepêra', nutriments: { 'energy-kcal_100g': 17.5, 'energy-kj_100g': 450, proteins_100g: 1.5, carbohydrates_100g: 25, fat_100g: 0 } })!;
+    expect(p.avisos.length).toBeGreaterThan(0);
+  });
+  it('Leite em pó Camponesa com valor de porção (129 kcal): aviso', () => {
+    const p = converterProduto({ product_name: 'Leite em Pó Integral Camponesa 200g', nutriments: { 'energy-kcal_100g': 129, proteins_100g: 6.6, carbohydrates_100g: 9.8, fat_100g: 7 } })!;
+    expect(p.avisos.length).toBeGreaterThan(0);
+  });
+  it('Leite em pó desnatado Camponesa certo: sem aviso', () => {
+    const p = converterProduto({ brands: ['xx:Camponesa'], product_name: 'Leite em Pó Desnatado', nutriments: { 'energy-kcal_100g': 355, proteins_100g: 34, carbohydrates_100g: 55, fat_100g: 0 } })!;
+    expect(p.avisos).toEqual([]);
+    expect(p.marca).toBe('Camponesa');
+  });
+});
+
+describe('rótulo: campos completos e "não contém"', () => {
+  it('parmesão Isis só com a porção', async () => {
+    const { lerRotulo } = await import('../src/services/rotulo');
+    const r = lerRotulo(
+      'Porção: 10 g (1 colher de sopa)\nValor energético 45 kcal\nProteínas 3,9 g\nGorduras totais 3,3 g\nGorduras saturadas 2,0 g\nSódio 159 mg\nNão contém quantidades significativas de carboidratos, açúcares totais, açúcares adicionados, gorduras trans e fibras alimentares.',
+    );
+    expect(r.por100).toMatchObject({ kcal: 450, prot: 39, gord: 33, carb: 0, saturada: 20, trans: 0, fibra: 0 });
+  });
+});
+
+describe('foto da tabela (leitor no aparelho)', () => {
+  // textos reais que o leitor tirou da foto do Nescau (no navegador e no computador)
+  const navegador = `INFORMAÇÃO NUTRICIONAL
+Porções por embalagem: Cerca de 18
+Porção: 209 (2 colheres de sopa) o
+NE o 1oomI"] 209 VD"
+Valorenergético (kcal) — —=—=&86 76 4.
+Carboidratos (gq —=—=—=————=—=—=13 17 6
+Agicares totais (g) === 12 | 19
+Açúcares adicionados (q) | 7 , 15%
+Proteinas (9) 35 206) 1,
+Gorduras totais (g) 1221 104 1.
+Gorduras saturadas (q) = = 13 02, +—`;
+  const computador = `Porção: 209 (2 colheres de sopa) o
+E o 1oomI"] 209 VD"
+Valorenergético (kcal) — —=—=&86 76 4.
+Carboidratos (gq === 13 17 8)
+Protenas (g) 35 06, 1,
+Gorduras totais (g) ca 04, 1.`;
+
+  it('Nescau: usa a coluna da porção (20 g), não a do preparado (100 ml), e acerta os números', () => {
+    const r = lerRotuloDaFoto(navegador);
+    expect(r.seguro).toBe(true);
+    expect(r.por100).toEqual({ kcal: 380, carb: 85, prot: 3, gord: 2 });
+    expect(r.porcaoGramas).toBe(20);
+  });
+
+  it('o que fica em dúvida fica em branco, nunca um número inventado', () => {
+    const r = lerRotuloDaFoto(computador);
+    expect(r.por100).toEqual({ kcal: 380, carb: 85, prot: 3 });
+  });
+
+  it('tabela com coluna de 100 g e vírgulas lidas certo', () => {
+    const r = lerRotuloDaFoto(`Porção: 30 g (1 xícara)
+100 g 30 g %VD*
+Valor energético (kcal) 400 120 6
+Carboidratos (g) 70 21 7
+Proteínas (g) 10 3,0 6
+Gorduras totais (g) 8,5 2,6 4`);
+    expect(r.por100).toEqual({ kcal: 400, carb: 70, prot: 10, gord: 8.5 });
+  });
+
+  it('leitura ruim: não preenche nada', () => {
+    const r = lerRotuloDaFoto(`Porção: 20 g
+100 mi 209 %V0
+Valorenergótico (kiçal) 86 76 4
+camoeos (o) 18 IM
+Proteinas(g) 35 06 1
+Sodiras totais (9) 21 04 1`);
+    expect(r.seguro).toBe(false);
+    expect(r.por100).toEqual({});
   });
 });

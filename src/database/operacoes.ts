@@ -15,6 +15,7 @@ import type {
 } from '../types';
 import { CONFIG_PADRAO } from '../types';
 import { chaveDeTexto } from '../services/texto';
+import type { ProdutoOff } from '../services/off';
 import { db } from './db';
 
 export const novoId = () => crypto.randomUUID();
@@ -147,6 +148,41 @@ export async function excluirAlimento(id: string): Promise<Alimento | undefined>
   const a = await db.alimentos.get(id);
   if (a) await db.alimentos.delete(id);
   return a;
+}
+
+/** Dá outro nome a um alimento: da tabela (guardado nos ajustes) ou seu (muda o cadastro). */
+export async function renomearAlimento(ref: RefAlimento, nome: string): Promise<void> {
+  if (ref.tipo === 'tbca') {
+    const c = await lerConfig();
+    await salvarConfig({ nomes: { ...(c.nomes ?? {}), [ref.codigo]: nome } });
+  } else if (ref.tipo === 'meu') {
+    await db.alimentos.update(ref.id, { nome, editadoEm: agora() });
+  }
+}
+
+/** Guarda um produto de marca escolhido na internet em Meus alimentos (ou devolve o que já existe). */
+export async function salvarProdutoDeMarca(p: ProdutoOff): Promise<Alimento> {
+  if (p.codigo) {
+    const ja = await alimentoPorCodigoDeBarras(p.codigo);
+    if (ja) return ja;
+  }
+  const medidas = p.porcaoGramas ? [{ nome: '1 porção da embalagem', gramas: p.porcaoGramas }] : [];
+  const id = await salvarAlimento({
+    tipo: 'alimento',
+    nome: p.nome,
+    marca: p.marca,
+    fonte: 'off',
+    base: p.base,
+    por100: p.por100,
+    fibra: p.fibra,
+    extras: p.extras,
+    porcaoGramas: p.porcaoGramas,
+    apelidos: [],
+    medidas,
+    favorito: false,
+    codigoBarras: p.codigo || undefined,
+  });
+  return (await db.alimentos.get(id))!;
 }
 
 export async function alimentoPorCodigoDeBarras(codigo: string): Promise<Alimento | undefined> {

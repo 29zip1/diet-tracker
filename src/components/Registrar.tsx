@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { CircleAlert, Mic, Plus, X } from 'lucide-react';
-import type { Alimento, DataLocal, Refeicao } from '../types';
+import { ChevronDown, CircleAlert, Globe2, Mic, Plus, X } from 'lucide-react';
+import type { Alimento, DataLocal, ItemSalvo, Refeicao } from '../types';
 import { NA_REFEICAO, NOME_REFEICAO, REFEICOES } from '../types';
 import { adicionarRegistros, aprender, guardarMedidaAprendida } from '../database/operacoes';
 import { useIndice } from '../hooks/useIndice';
@@ -20,6 +20,7 @@ import { BuscarAlimento } from './BuscarAlimento';
 import { FormAlimento } from './FormAlimento';
 import { SeletorQuantidade, type QuantidadeEscolhida } from './SeletorQuantidade';
 import { Botao, Folha, Segmentos } from './ui';
+import { EtiquetaFonte, TabelaNutricional } from './Detalhes';
 
 interface Props {
   data: DataLocal;
@@ -27,11 +28,13 @@ interface Props {
   refeicaoInicial?: Refeicao;
   aoFechar: () => void;
   aoSalvo: (ids: string[], refeicao: Refeicao, quantos: number) => void;
+  /** Em vez de registrar no dia, devolve os itens (usado para montar uma refeição salva). */
+  aoConfirmarItens?: (itens: ItemSalvo[]) => void;
 }
 
 const EXEMPLO = 'café da manhã, 150 ml de café com 15 g de leite em pó, 50 g de pão francês e 120 g de soja texturizada';
 
-export function Registrar({ data, hoje, refeicaoInicial, aoFechar, aoSalvo }: Props) {
+export function Registrar({ data, hoje, refeicaoInicial, aoFechar, aoSalvo, aoConfirmarItens }: Props) {
   const { indice, pronto, usos, medidasAprendidas } = useIndice();
   const [etapa, setEtapa] = useState<'texto' | 'confirmar'>('texto');
   const [texto, setTexto] = useState('');
@@ -40,6 +43,7 @@ export function Registrar({ data, hoje, refeicaoInicial, aoFechar, aoSalvo }: Pr
   const [itens, setItens] = useState<ItemConfirmacao[]>([]);
   const [editando, setEditando] = useState<string | null>(null);
   const [buscandoPara, setBuscandoPara] = useState<string | null>(null);
+  const [buscarMarca, setBuscarMarca] = useState(false);
   const [cadastrando, setCadastrando] = useState<{ itemId: string; nome: string } | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [medidasLocais, setMedidasLocais] = useState(new Map<string, number>());
@@ -70,6 +74,21 @@ export function Registrar({ data, hoje, refeicaoInicial, aoFechar, aoSalvo }: Pr
     if (faltam > 0 || prontos.length === 0) return;
     setSalvando(true);
     try {
+      if (aoConfirmarItens) {
+        aoConfirmarItens(
+          prontos.map((i) => ({
+            nome: i.alimento!.nome,
+            detalhe: i.alimento!.detalhe,
+            quantidadeTexto: i.quantidadeTexto.replace(' (como da última vez)', ''),
+            gramas: i.gramas,
+            macros: i.macros!,
+            por100: i.alimento!.por100,
+            ref: i.alimento!.ref,
+          })),
+        );
+        for (const i of prontos) await aprender(i.falado.nome, i.alimento!.ref, i.alimento!.nome, i.gramas);
+        return;
+      }
       const ids = await adicionarRegistros(
         data,
         refeicao,
@@ -114,7 +133,11 @@ export function Registrar({ data, hoje, refeicaoInicial, aoFechar, aoSalvo }: Pr
         titulo={itemBuscando ? `Trocar “${itemBuscando.falado.nome}”` : 'Adicionar item'}
         textoInicial={itemBuscando?.falado.nome ?? ''}
         hoje={hoje}
-        aoFechar={() => setBuscandoPara(null)}
+        buscarInternetAoAbrir={buscarMarca}
+        aoFechar={() => {
+          setBuscandoPara(null);
+          setBuscarMarca(false);
+        }}
         aoNovo={(nome) => {
           if (itemBuscando) setCadastrando({ itemId: itemBuscando.id, nome });
           setBuscandoPara(null);
@@ -142,6 +165,7 @@ export function Registrar({ data, hoje, refeicaoInicial, aoFechar, aoSalvo }: Pr
             if (!itemPronto(pronto)) setEditando(pronto.id);
           }
           setBuscandoPara(null);
+          setBuscarMarca(false);
         }}
       />
     );
@@ -173,7 +197,7 @@ export function Registrar({ data, hoje, refeicaoInicial, aoFechar, aoSalvo }: Pr
           className="mt-3 w-full resize-none rounded-2xl bg-cinza p-4 text-[17px] leading-snug outline-none placeholder:text-texto3"
           aria-label="O que você comeu"
         />
-        <div className="mt-3">
+        <div className={`mt-3 ${aoConfirmarItens ? 'hidden' : ''}`}>
           <span className="mb-2 block text-[14px] font-medium text-texto2">Refeição (se você não disser qual)</span>
           <Segmentos
             rotulo="Refeição"
@@ -207,7 +231,7 @@ export function Registrar({ data, hoje, refeicaoInicial, aoFechar, aoSalvo }: Pr
                 Editar texto
               </Botao>
               <Botao variante="principal" className="flex-1" disabled={faltam > 0 || prontos.length === 0 || salvando} onClick={() => void salvar()}>
-                Salvar {NA_REFEICAO[refeicao]}
+                {aoConfirmarItens ? 'Adicionar à refeição' : `Salvar ${NA_REFEICAO[refeicao]}`}
               </Botao>
             </div>
           </div>
@@ -219,15 +243,22 @@ export function Registrar({ data, hoje, refeicaoInicial, aoFechar, aoSalvo }: Pr
             Proteína {fmtG(total.prot)} g · Carbo {fmtG(total.carb)} g · Gordura {fmtG(total.gord)} g
           </div>
         </div>
-        <div className="mt-3">
-          <Segmentos
-            rotulo="Refeição"
-            valor={refeicao}
-            aoMudar={setRefeicao}
-            opcoes={REFEICOES.map((r) => ({ valor: r, texto: NOME_REFEICAO[r] }))}
-          />
-        </div>
+        {!aoConfirmarItens && (
+          <div className="mt-3">
+            <Segmentos
+              rotulo="Refeição"
+              valor={refeicao}
+              aoMudar={setRefeicao}
+              opcoes={REFEICOES.map((r) => ({ valor: r, texto: NOME_REFEICAO[r] }))}
+            />
+          </div>
+        )}
         {itens.length === 0 && <p className="mt-4 text-[15px] text-texto2">Não entendi nenhum alimento. Toque em “Editar texto” e tente de novo.</p>}
+        {itens.length > 0 && (
+          <p className="mt-3 text-[15px] font-semibold">
+            Entendi {itens.length === 1 ? '1 item' : `${itens.length} itens`}. Confira se bate com o que você falou.
+          </p>
+        )}
         <ul className="mt-3 flex flex-col gap-2">
           {itens.map((i) => (
             <CartaoItem
@@ -236,6 +267,10 @@ export function Registrar({ data, hoje, refeicaoInicial, aoFechar, aoSalvo }: Pr
               aoTocar={() => (i.pendente ? undefined : i.alimento ? setEditando(i.id) : setBuscandoPara(i.id))}
               aoEscolherOpcao={(a) => escolher(i, a)}
               aoOutro={() => setBuscandoPara(i.id)}
+              aoMarca={() => {
+                setBuscarMarca(true);
+                setBuscandoPara(i.id);
+              }}
               aoCadastrar={() => setCadastrando({ itemId: i.id, nome: i.falado.nome })}
               aoRemover={() => setItens((l) => l.filter((x) => x.id !== i.id))}
             />
@@ -292,6 +327,7 @@ function CartaoItem({
   aoTocar,
   aoEscolherOpcao,
   aoOutro,
+  aoMarca,
   aoCadastrar,
   aoRemover,
 }: {
@@ -299,34 +335,76 @@ function CartaoItem({
   aoTocar: () => void;
   aoEscolherOpcao: (a: AlimentoBusca) => void;
   aoOutro: () => void;
+  aoMarca: () => void;
   aoCadastrar: () => void;
   aoRemover: () => void;
 }) {
   const ok = itemPronto(item);
+  const [aberto, setAberto] = useState(false);
+  const a = item.alimento && !item.pendente ? item.alimento : null;
   return (
     <li className={`rounded-2xl border p-3 ${ok ? 'border-borda' : 'border-laranja bg-laranja-claro'}`}>
       <div className="flex items-start gap-2">
-        <button type="button" onClick={aoTocar} className="min-w-0 flex-1 text-left">
-          <span className="block text-[13px] text-texto2">Você disse: “{item.falado.texto}”</span>
-          {item.alimento && !item.pendente ? (
+        <div className="min-w-0 flex-1">
+          {a ? (
             <>
-              <span className="mt-0.5 block text-[16px] font-semibold leading-snug">{item.alimento.nome}</span>
-              <span className="numeros mt-0.5 block text-[14px] text-texto2">
-                {item.quantidadeTexto || 'Sem quantidade'}
-                {item.macros && ` · ${inteiro(item.macros.kcal)} kcal · P ${fmtG(item.macros.prot)} g`}
-              </span>
+              <button type="button" onClick={() => setAberto((x) => !x)} className="block w-full text-left" aria-expanded={aberto}>
+                <span className="block text-[17px] font-semibold leading-snug">{a.curto}</span>
+              </button>
+              <button type="button" onClick={aoTocar} className="numeros mt-0.5 block text-left text-[14px]">
+                <span className="font-semibold text-verde-escuro underline decoration-verde/40 underline-offset-2">{item.quantidadeTexto || 'Informar quantidade'}</span>
+                {item.macros && (
+                  <span className="text-texto2">
+                    {' '}
+                    · {inteiro(item.macros.kcal)} kcal · P {fmtG(item.macros.prot)} g · C {fmtG(item.macros.carb)} g · G {fmtG(item.macros.gord)} g
+                  </span>
+                )}
+              </button>
             </>
-          ) : null}
-          {item.aviso && (
-            <span className="mt-1 flex items-center gap-1 text-[14px] font-semibold text-laranja-texto">
-              <CircleAlert size={15} aria-hidden="true" /> {item.aviso}
-            </span>
+          ) : (
+            <span className="block text-[16px] font-semibold leading-snug">“{item.falado.nome}”</span>
           )}
-        </button>
+          {item.aviso && (
+            <button type="button" onClick={aoTocar} className="mt-1 flex items-center gap-1 text-left text-[14px] font-semibold text-laranja-texto">
+              <CircleAlert size={15} aria-hidden="true" /> {item.aviso}
+            </button>
+          )}
+          {item.marcaPossivel && (
+            <button type="button" onClick={aoMarca} className="mt-1.5 flex items-center gap-1.5 rounded-full bg-cinza px-3 py-1.5 text-left text-[13px] font-semibold text-verde-escuro">
+              <Globe2 size={14} aria-hidden="true" /> “{item.marcaPossivel}” parece marca: ver produtos de marca
+            </button>
+          )}
+        </div>
+        {a && (
+          <button type="button" aria-label={aberto ? 'Esconder detalhes' : 'Ver detalhes'} onClick={() => setAberto((x) => !x)} className="flex size-9 shrink-0 items-center justify-center rounded-full text-texto2">
+            <ChevronDown size={18} className={aberto ? 'rotate-180' : ''} aria-hidden="true" />
+          </button>
+        )}
         <button type="button" aria-label={`Remover ${item.falado.nome}`} onClick={aoRemover} className="flex size-9 shrink-0 items-center justify-center rounded-full text-texto2">
           <X size={18} aria-hidden="true" />
         </button>
       </div>
+      {a && aberto && (
+        <div className="mt-2 rounded-xl bg-white p-2 text-[13px] text-texto2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <EtiquetaFonte fonte={a.fonte} />
+            {a.marca && <span>{a.marca}</span>}
+          </div>
+          <p className="mt-1 leading-snug">{a.nome}</p>
+          <p className="numeros mt-1">
+            Por 100 {a.base}: {inteiro(a.por100.kcal)} kcal · P {fmtG(a.por100.prot)} g · C {fmtG(a.por100.carb)} g · G {fmtG(a.por100.gord)} g
+          </p>
+          <p className="mt-1">Você disse: “{item.falado.texto}”</p>
+          <div className="mt-2 flex gap-2">
+            <Botao variante="contorno" className="flex-1 !min-h-10 !text-[14px]" onClick={aoOutro}>
+              Trocar alimento
+            </Botao>
+            <Botao variante="contorno" className="flex-1 !min-h-10 !text-[14px]" onClick={aoTocar}>
+              Quantidade
+            </Botao>
+          </div>
+        </div>
+      )}
       {item.pendente && (
         <div className="mt-2 flex flex-col gap-1.5">
           {item.opcoes.map((o) => (
@@ -336,10 +414,10 @@ function CartaoItem({
               onClick={() => aoEscolherOpcao(o.alimento)}
               className="flex flex-col rounded-xl bg-white px-3 py-2 text-left active:bg-verde-claro"
             >
-              <span className="text-[15px] font-semibold">{o.rotulo ?? o.alimento.nome}</span>
+              <span className="text-[15px] font-semibold">{o.rotulo ?? o.alimento.curto}</span>
               <span className="numeros text-[13px] text-texto2">
-                {o.rotulo ? `${o.alimento.nome} · ` : ''}
-                {inteiro(o.alimento.por100.kcal)} kcal · P {fmtG(o.alimento.por100.prot)} g / 100 g
+                {o.rotulo ? `${o.alimento.curto} · ` : ''}
+                {inteiro(o.alimento.por100.kcal)} kcal · P {fmtG(o.alimento.por100.prot)} g / 100 g · {o.alimento.fonte}
               </span>
             </button>
           ))}
@@ -389,10 +467,11 @@ function EditorItem({
         </Botao>
       }
     >
-      <p className="text-[13px] text-texto2">Você disse: “{item.falado.texto}”</p>
-      <p className="mt-1 text-[17px] font-semibold leading-snug">{a.nome}</p>
-      <p className="text-[13px] text-texto2">{a.detalhe}</p>
-      <button type="button" onClick={aoTrocarAlimento} className="mt-1 h-10 text-[15px] font-semibold text-verde-escuro">
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-[18px] font-semibold leading-snug">{a.curto}</p>
+        <EtiquetaFonte fonte={a.fonte} />
+      </div>
+      <button type="button" onClick={aoTrocarAlimento} className="h-9 text-[15px] font-semibold text-verde-escuro">
         Trocar alimento
       </button>
       {faltaPeso && (
@@ -421,7 +500,12 @@ function EditorItem({
         </div>
       )}
       <SeletorQuantidade por100={a.por100} base={a.base} medidas={a.medidas} gramasIniciais={item.gramas} aoMudar={setQ} />
-      {item.gramas !== null && <p className="mt-2 text-[13px] text-texto2">Agora: {item.quantidadeTexto} ({decimal(item.gramas, 0)} g)</p>}
+      {item.gramas !== null && <p className="mt-2 text-[13px] text-texto2">Antes: {item.quantidadeTexto} ({decimal(item.gramas, 0)} g)</p>}
+      <TabelaNutricional
+        info={{ nomeCompleto: a.nome, fonte: a.fonte, marca: a.marca, por100: a.por100, base: a.base, codigoTabela: a.ref.tipo === 'tbca' ? a.ref.codigo : undefined, fibra: a.fibra, extras: a.extras }}
+        gramas={q?.gramas ?? item.gramas}
+      />
+      <p className="mt-2 text-[12px] text-texto3">Você disse: “{item.falado.texto}”</p>
     </Folha>
   );
 }

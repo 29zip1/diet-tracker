@@ -23,7 +23,7 @@ import { adicionarAgua, adicionarRegistros, excluirRegistro, paraItemSalvo, rest
 import { useLive } from '../hooks/useLive';
 import type { AvisoAtual } from '../hooks/useAviso';
 import { diasDaSemana, somarDias } from '../services/datas';
-import { diaPorExtenso, gramas as fmtG, inteiro, letraDoDia, nomeDoDia } from '../services/formato';
+import { diaMes, diaPorExtenso, gramas as fmtG, inteiro, letraDoDia, nomeDoDia } from '../services/formato';
 import { metaDoDia } from '../services/metas';
 import { refeicaoPorHorario } from '../services/parser';
 import { somarMacros } from '../services/quantidade';
@@ -40,6 +40,8 @@ import { Registrar } from '../components/Registrar';
 import { Repetir } from '../components/Repetir';
 import { Barra, Botao, Cartao, CampoTexto, Folha } from '../components/ui';
 import { deMeuAlimento } from '../services/busca';
+import { nomeParaMostrar } from '../services/nomes';
+import { useNomes } from '../hooks/useNomes';
 
 const ICONES: Record<Refeicao, { Icone: typeof Sun; cor: string }> = {
   cafe: { Icone: Sunrise, cor: 'text-[#d9902f]' },
@@ -71,6 +73,7 @@ interface Props {
 export default function Hoje({ data, hoje, aoMudarData, config, mostrarAviso }: Props) {
   const [janela, setJanela] = useState<Janela | null>(null);
   const [abertas, setAbertas] = useState<Set<Refeicao>>(new Set());
+  const nomes = useNomes();
   const registros = useLive(() => db.registros.where('data').equals(data).toArray(), [data], [] as Registro[]);
   const agua = useLive(async () => Math.max(0, (await db.agua.where('data').equals(data).toArray()).reduce((s, a) => s + a.ml, 0)), [data], 0);
   const metas = useLive(() => db.metas.toArray(), [], [] as Meta[]);
@@ -98,7 +101,7 @@ export default function Hoje({ data, hoje, aoMudarData, config, mostrarAviso }: 
   async function apagar(r: Registro) {
     setJanela(null);
     const removido = await excluirRegistro(r.id);
-    if (removido) mostrarAviso({ texto: `${r.nome.split(',')[0]} apagado.`, acao: 'Desfazer', aoAcao: () => void restaurarRegistros([removido]) });
+    if (removido) mostrarAviso({ texto: `${nomeParaMostrar(r.ref, r.nome, nomes)} apagado.`, acao: 'Desfazer', aoAcao: () => void restaurarRegistros([removido]) });
   }
 
   async function copiarParaHoje(refeicao: Refeicao, itens: Registro[]) {
@@ -110,23 +113,32 @@ export default function Hoje({ data, hoje, aoMudarData, config, mostrarAviso }: 
 
   return (
     <div className="mx-auto max-w-[520px] px-4 pb-6" style={{ paddingTop: 'var(--topo-seguro)' }}>
-      <header className="flex items-center justify-between py-2">
-        <button type="button" aria-label="Dia anterior" onClick={() => aoMudarData(somarDias(data, -1))} className="flex size-11 items-center justify-center rounded-full bg-cinza">
-          <ChevronLeft size={22} aria-hidden="true" />
-        </button>
+      <header className="grid grid-cols-[1fr_auto_1fr] items-center gap-1 py-2">
+        <div className="flex items-center">
+          <button type="button" aria-label="Dia anterior" onClick={() => aoMudarData(somarDias(data, -1))} className="flex size-11 items-center justify-center rounded-full bg-cinza">
+            <ChevronLeft size={22} aria-hidden="true" />
+          </button>
+        </div>
         <button type="button" onClick={() => aoMudarData(hoje)} className="text-center" aria-label="Voltar para hoje">
           <h1 className="text-[26px] font-bold leading-tight">{titulo}</h1>
-          <p className="text-[15px] text-texto2">{diaPorExtenso(data)}</p>
+          <p className="whitespace-nowrap text-[15px] text-texto2">{data === hoje ? diaPorExtenso(data) : `${nomeDoDia(data).replace('-feira', '')}, ${diaMes(data)}`}</p>
         </button>
-        <button
-          type="button"
-          aria-label="Próximo dia"
-          disabled={data >= hoje}
-          onClick={() => aoMudarData(somarDias(data, 1))}
-          className="flex size-11 items-center justify-center rounded-full bg-cinza disabled:opacity-30"
-        >
-          <ChevronRight size={22} aria-hidden="true" />
-        </button>
+        <div className="flex items-center justify-end gap-1.5">
+          {data !== hoje && (
+            <button type="button" aria-label="Ir para hoje" onClick={() => aoMudarData(hoje)} className="h-9 rounded-full bg-cinza px-3 text-[15px] font-semibold text-verde-escuro active:bg-cinza2">
+              Hoje
+            </button>
+          )}
+          <button
+            type="button"
+            aria-label="Próximo dia"
+            disabled={data >= hoje}
+            onClick={() => aoMudarData(somarDias(data, 1))}
+            className="flex size-11 items-center justify-center rounded-full bg-cinza disabled:opacity-30"
+          >
+            <ChevronRight size={22} aria-hidden="true" />
+          </button>
+        </div>
       </header>
 
       <div className="mb-4 mt-2 flex justify-between" role="group" aria-label="Dias da semana">
@@ -134,6 +146,7 @@ export default function Hoje({ data, hoje, aoMudarData, config, mostrarAviso }: 
           const sel = d === data;
           const tem = diasComRegistro.has(d);
           const futuro = d > hoje;
+          const ehHoje = d === hoje;
           return (
             <button
               key={d}
@@ -145,11 +158,11 @@ export default function Hoje({ data, hoje, aoMudarData, config, mostrarAviso }: 
               className="flex flex-col items-center gap-1 disabled:opacity-40"
             >
               <span
-                className={`flex size-11 items-center justify-center rounded-full text-[16px] font-semibold ${sel ? 'bg-verde text-white' : tem ? 'bg-cinza2 text-verde-escuro' : 'bg-cinza text-texto2'}`}
+                className={`flex size-11 items-center justify-center rounded-full text-[16px] font-semibold ${sel ? 'bg-verde text-white' : tem ? 'bg-cinza2 text-verde-escuro' : 'bg-cinza text-texto2'} ${ehHoje && !sel ? 'ring-2 ring-verde ring-offset-2' : ''}`}
               >
                 {tem && !sel ? <Check size={20} strokeWidth={2.4} aria-hidden="true" /> : Number(d.slice(8))}
               </span>
-              <span className={`text-[13px] ${sel ? 'font-bold text-texto' : 'text-texto2'}`}>{letraDoDia(d)}</span>
+              <span className={`text-[13px] ${sel || ehHoje ? 'font-bold text-texto' : 'text-texto2'}`}>{ehHoje ? 'Hoje' : letraDoDia(d)}</span>
             </button>
           );
         })}
@@ -223,8 +236,8 @@ export default function Hoje({ data, hoje, aoMudarData, config, mostrarAviso }: 
                   <Icone size={26} className={`shrink-0 ${cor}`} aria-hidden="true" />
                   <span className="min-w-0 flex-1">
                     <span className="block text-[19px] font-semibold">{NOME_REFEICAO[r]}</span>
-                    <span className="numeros block text-[15px] text-texto2">
-                      {itens.length === 0 ? 'Nenhum item' : `${inteiro(t.kcal)} kcal · P ${fmtG(t.prot)} g · ${itens.length} ${itens.length === 1 ? 'item' : 'itens'}`}
+                    <span className="numeros block text-[14px] text-texto2">
+                      {itens.length === 0 ? 'Nenhum item' : `${inteiro(t.kcal)} kcal · P ${fmtG(t.prot)} g · C ${fmtG(t.carb)} g · G ${fmtG(t.gord)} g`}
                     </span>
                   </span>
                   {itens.length > 0 && <ChevronDown size={22} className={`shrink-0 text-texto2 transition-transform ${aberta ? 'rotate-180' : ''}`} aria-hidden="true" />}
@@ -242,7 +255,7 @@ export default function Hoje({ data, hoje, aoMudarData, config, mostrarAviso }: 
                 <div className="border-t border-linha">
                   <ul>
                     {itens.map((i) => (
-                      <ItemRegistro key={i.id} r={i} aoTocar={() => setJanela({ tipo: 'editar', registro: i })} aoApagar={() => void apagar(i)} />
+                      <ItemRegistro key={i.id} r={i} nomes={nomes} aoTocar={() => setJanela({ tipo: 'editar', registro: i })} aoApagar={() => void apagar(i)} />
                     ))}
                   </ul>
                   <div className="flex flex-wrap gap-2 px-4 py-3">
@@ -406,7 +419,7 @@ function LinhaMacro({ nome, valor, meta, destaque }: { nome: string; valor: numb
 }
 
 /** Linha de um alimento registrado. Tocar edita; arrastar para a esquerda mostra Apagar. */
-function ItemRegistro({ r, aoTocar, aoApagar }: { r: Registro; aoTocar: () => void; aoApagar: () => void }) {
+function ItemRegistro({ r, nomes, aoTocar, aoApagar }: { r: Registro; nomes: Record<string, string>; aoTocar: () => void; aoApagar: () => void }) {
   const [dx, setDx] = useState(0);
   const inicio = useRef<{ x: number; y: number; arrastando: boolean } | null>(null);
   const LIMITE = 88;
@@ -455,13 +468,13 @@ function ItemRegistro({ r, aoTocar, aoApagar }: { r: Registro; aoTocar: () => vo
         style={{ transform: `translateX(${dx}px)`, transition: inicio.current ? 'none' : 'transform .2s', touchAction: 'pan-y' }}
       >
         <span className="min-w-0 flex-1">
-          <span className="block text-[16px] leading-snug">{r.nome}</span>
-          <span className="block text-[14px] text-texto2">{r.quantidadeTexto}</span>
+          <span className="block text-[16px] font-medium leading-snug">{nomeParaMostrar(r.ref, r.nome, nomes)}</span>
+          <span className="block text-[14px] font-medium text-verde-escuro">{r.quantidadeTexto}</span>
+          <span className="numeros block text-[13px] text-texto2">
+            P {fmtG(r.macros.prot)} g · C {fmtG(r.macros.carb)} g · G {fmtG(r.macros.gord)} g
+          </span>
         </span>
-        <span className="numeros shrink-0 text-right text-[15px]">
-          <span className="block font-semibold">{inteiro(r.macros.kcal)} kcal</span>
-          <span className="block text-[13px] text-texto2">P {fmtG(r.macros.prot)} g</span>
-        </span>
+        <span className="numeros shrink-0 self-start text-right text-[16px] font-semibold">{inteiro(r.macros.kcal)} kcal</span>
       </button>
     </li>
   );

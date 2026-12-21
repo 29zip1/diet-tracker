@@ -3,8 +3,17 @@
 import type { Macros } from '../types';
 import { semAcento } from './texto';
 
+export interface ExtrasLidos {
+  acucares?: number;
+  acucaresAdic?: number;
+  saturada?: number;
+  trans?: number;
+  /** mg */
+  sodio?: number;
+}
+
 export interface RotuloLido {
-  por100: Partial<Macros> & { fibra?: number };
+  por100: Partial<Macros> & { fibra?: number } & ExtrasLidos;
   porcaoGramas?: number;
   base: 'g' | 'ml';
   /** Como os números foram lidos, para mostrar a você. */
@@ -27,12 +36,32 @@ function numeros(linha: string): number[] {
   return r;
 }
 
-const CAMPOS: [keyof Macros | 'fibra', RegExp][] = [
+type Campo = keyof Macros | 'fibra' | keyof ExtrasLidos;
+
+const CAMPOS: [Campo, RegExp][] = [
   ['kcal', /valor\s+energ|energia|calorias/],
   ['carb', /carboidrato/],
+  ['acucaresAdic', /acucares?\s+adicionad/],
+  ['acucares', /acucares?(\s+totais)?/],
   ['prot', /proteina/],
+  ['saturada', /saturad/],
+  ['trans', /\btrans\b/],
   ['gord', /gorduras?\s+totais|gordura\s+total|lipidios|gorduras?\s*(?:\(g\))?\s*[\d]/],
   ['fibra', /fibra/],
+  ['sodio', /sodio/],
+];
+
+/** "Não contém quantidades significativas de carboidratos, açúcares, gorduras trans e fibras" → esses valem 0. */
+const NAO_CONTEM: [Campo, RegExp][] = [
+  ['carb', /carboidrato/],
+  ['acucares', /acucares?\s+totais|acucares?(?!\s+adicionad)/],
+  ['acucaresAdic', /acucares?\s+adicionad/],
+  ['prot', /proteina/],
+  ['gord', /gorduras?\s+totais|gordura\s+total/],
+  ['saturada', /saturad/],
+  ['trans', /\btrans\b/],
+  ['fibra', /fibra/],
+  ['sodio', /sodio/],
 ];
 
 export function lerRotulo(texto: string): RotuloLido {
@@ -47,10 +76,12 @@ export function lerRotulo(texto: string): RotuloLido {
   const lidos: Record<string, number[]> = {};
   for (const linha of linhas) {
     const p = semAcento(linha);
+    if (/nao contem quantidade/.test(p)) continue;
     for (const [campo, re] of CAMPOS) {
       if (lidos[campo]) continue;
       if (campo === 'gord' && /saturad|trans|monoinsat|poliinsat/.test(p)) continue;
       if (campo === 'carb' && /acucar/.test(p) && !/carboidrato/.test(p)) continue;
+      if (campo === 'acucares' && /adicionad|carboidrato/.test(p)) continue;
       if (re.test(p)) {
         const ns = numeros(linha);
         if (campo === 'kcal') {
@@ -64,6 +95,11 @@ export function lerRotulo(texto: string): RotuloLido {
       }
     }
   }
+
+  // "Não contém quantidades significativas de ..." (pode quebrar em várias linhas)
+  const nc = /nao contem quantidades? significativas? de ([^.]*)/.exec(plano.replace(/\n/g, ' '));
+  const zerados: Campo[] = [];
+  if (nc) for (const [campo, re] of NAO_CONTEM) if (!lidos[campo] && re.test(nc[1])) zerados.push(campo);
 
   const por100: RotuloLido['por100'] = {};
   let observacao: string;
@@ -80,7 +116,9 @@ export function lerRotulo(texto: string): RotuloLido {
     for (const [c, v] of Object.entries(lidos)) (por100 as Record<string, number>)[c] = v[0];
     observacao = 'Não achei o tamanho da porção. Confira se os números são por 100 g.';
   }
+  for (const c of zerados) (por100 as Record<string, number>)[c] = 0;
   if (por100.kcal !== undefined) por100.kcal = Math.round(por100.kcal);
+  if (zerados.length > 0) observacao += ' O que o rótulo diz que “não contém quantidades significativas” ficou 0.';
   return { por100, porcaoGramas, base, observacao };
 }
 

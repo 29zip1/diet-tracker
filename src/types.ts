@@ -71,6 +71,17 @@ export interface Alimento {
   base: 'g' | 'ml';
   por100: Macros;
   fibra?: number;
+  /** Outros valores do rótulo por 100 g/ml: açúcares, saturada, trans, sódio (mg). */
+  extras?: {
+    acucares?: number;
+    acucaresAdic?: number;
+    saturada?: number;
+    trans?: number;
+    fibra?: number;
+    sodio?: number;
+  };
+  /** Porção indicada na embalagem, em gramas (vira a medida "1 porção"). */
+  porcaoGramas?: number;
   apelidos: string[];
   medidas: Medida[];
   favorito: boolean;
@@ -191,6 +202,10 @@ export interface ConfigApp {
   aguaBotoes: number[];
   lembretes: Lembrete[];
   primeiroUsoFeito: boolean;
+  /** Nomes que você deu aos alimentos da tabela (código → nome). */
+  nomes?: Record<string, string>;
+  /** Código de barras sem cadastro → alimento genérico que você usou no lugar. */
+  codigosGenericos?: Record<string, { codigo: string; nome: string }>;
 }
 
 export const CONFIG_PADRAO: ConfigApp = {

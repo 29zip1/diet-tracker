@@ -5,6 +5,7 @@ import { adicionarRegistros, aprender } from '../database/operacoes';
 import type { AlimentoBusca } from '../services/busca';
 import { SeletorQuantidade, type QuantidadeEscolhida } from './SeletorQuantidade';
 import { Botao, Folha, Segmentos } from './ui';
+import { EtiquetaFonte, TabelaNutricional } from './Detalhes';
 
 /** Depois de escolher um alimento na busca: quantidade e refeição. */
 export function AdicionarAlimento({
@@ -52,12 +53,27 @@ export function AdicionarAlimento({
         </Botao>
       }
     >
-      <p className="text-[17px] font-semibold leading-snug">{alimento.nome}</p>
-      <p className="mb-3 text-[13px] text-texto2">{alimento.detalhe}</p>
+      <div className="mb-3 flex items-start justify-between gap-2">
+        <p className="text-[18px] font-semibold leading-snug">{alimento.curto}</p>
+        <EtiquetaFonte fonte={alimento.fonte} />
+      </div>
       <SeletorQuantidade por100={alimento.por100} base={alimento.base} medidas={alimento.medidas} gramasIniciais={gramasIniciais} aoMudar={setQ} />
       <div className="mt-4">
         <Segmentos rotulo="Refeição" valor={refeicao} aoMudar={setRefeicao} opcoes={REFEICOES.map((r) => ({ valor: r, texto: NOME_REFEICAO[r] }))} />
       </div>
+      <TabelaNutricional
+        info={{
+          nomeCompleto: alimento.nome,
+          fonte: alimento.fonte,
+          marca: alimento.marca,
+          por100: alimento.por100,
+          base: alimento.base,
+          codigoTabela: alimento.ref.tipo === 'tbca' ? alimento.ref.codigo : undefined,
+          fibra: alimento.fibra,
+          extras: alimento.extras,
+        }}
+        gramas={q?.gramas ?? null}
+      />
     </Folha>
   );
 }

@@ -49,6 +49,15 @@ export default defineConfig({
         // Tudo fica guardado no iPhone, inclusive a tabela TBCA e o leitor de código de barras.
         globPatterns: ['**/*.{js,css,html,png,svg,webmanifest,json,wasm}'],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+        // O leitor de foto da tabela (5 MB) só é baixado quando usado, e aí fica guardado.
+        globIgnores: ['ocr/**'],
+        runtimeCaching: [
+          {
+            urlPattern: ({ url }) => url.pathname.startsWith(`${BASE}ocr/`),
+            handler: 'CacheFirst',
+            options: { cacheName: 'leitor-foto', expiration: { maxEntries: 10 } },
+          },
+        ],
         navigateFallback: `${BASE}index.html`,
       },
     }),

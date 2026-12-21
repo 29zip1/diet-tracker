@@ -1,5 +1,8 @@
 import { useState } from 'react';
-import { ClipboardPaste, Plus, Star, Trash2, X } from 'lucide-react';
+import { Camera, ChevronDown, CircleAlert, ClipboardPaste, Plus, Star, Trash2, X } from 'lucide-react';
+import { lerTextoDaFoto } from '../services/ocr';
+import { lerRotuloDaFoto } from '../services/rotuloFoto';
+import type { RotuloLido } from '../services/rotulo';
 import type { Alimento, FonteAlimento, Medida } from '../types';
 import { NOME_FONTE } from '../types';
 import { db } from '../database/db';
@@ -27,10 +30,25 @@ export function FormAlimento({ existente, nomeInicial, produtoOff, codigoBarras,
   const [nome, setNome] = useState(ini?.nome ?? produtoOff?.nome ?? nomeInicial ?? '');
   const [marca, setMarca] = useState(ini?.marca ?? produtoOff?.marca ?? '');
   const [base, setBase] = useState<'g' | 'ml'>(ini?.base ?? produtoOff?.base ?? 'g');
-  const [kcal, setKcal] = useState(n(ini?.por100.kcal ?? produtoOff?.por100.kcal));
-  const [prot, setProt] = useState(n(ini?.por100.prot ?? produtoOff?.por100.prot));
-  const [carb, setCarb] = useState(n(ini?.por100.carb ?? produtoOff?.por100.carb));
-  const [gord, setGord] = useState(n(ini?.por100.gord ?? produtoOff?.por100.gord));
+  // Do Open Food Facts incompleto, nada de 0: o campo fica vazio para você preencher.
+  const off = produtoOff && !produtoOff.incompleto ? produtoOff : undefined;
+  const [kcal, setKcal] = useState(n(ini?.por100.kcal ?? off?.por100.kcal));
+  const [prot, setProt] = useState(n(ini?.por100.prot ?? off?.por100.prot));
+  const [carb, setCarb] = useState(n(ini?.por100.carb ?? off?.por100.carb));
+  const [gord, setGord] = useState(n(ini?.por100.gord ?? off?.por100.gord));
+  const ext = ini?.extras ?? off?.extras;
+  const [acucares, setAcucares] = useState(n(ext?.acucares));
+  const [acucaresAdic, setAcucaresAdic] = useState(n(ext?.acucaresAdic));
+  const [saturada, setSaturada] = useState(n(ext?.saturada));
+  const [trans, setTrans] = useState(n(ext?.trans));
+  const [fibra, setFibra] = useState(n(ini?.fibra ?? ext?.fibra ?? off?.fibra));
+  const [sodio, setSodio] = useState(n(ext?.sodio));
+  const [porcao, setPorcao] = useState(n(ini?.porcaoGramas ?? off?.porcaoGramas));
+  const [verMais, setVerMais] = useState(!!ext && Object.values(ext).some((v) => v !== undefined));
+  /** Campos que o leitor da foto preencheu: ficam em laranja até você conferir. */
+  const [lidosDaFoto, setLidosDaFoto] = useState<Set<string>>(new Set());
+  const [foto, setFoto] = useState<string | null>(null);
+  const [lendoFoto, setLendoFoto] = useState<number | null>(null);
   const [fonte, setFonte] = useState<FonteAlimento>(ini?.fonte ?? (produtoOff ? 'off' : 'rotulo'));
   const [apelidos, setApelidos] = useState<string[]>(ini?.apelidos ?? []);
   const [novoApelido, setNovoApelido] = useState('');
@@ -42,6 +60,7 @@ export function FormAlimento({ existente, nomeInicial, produtoOff, codigoBarras,
   const [rotulo, setRotulo] = useState('');
   const [verRotulo, setVerRotulo] = useState(!ini && !produtoOff);
   const [mensagemRotulo, setMensagemRotulo] = useState('');
+  const [mensagemFoto, setMensagemFoto] = useState('');
   const [duplicado, setDuplicado] = useState<Alimento | null>(null);
   const [erro, setErro] = useState('');
 
@@ -52,18 +71,77 @@ export function FormAlimento({ existente, nomeInicial, produtoOff, codigoBarras,
     gord: lerNumero(gord),
   };
   const completo = nome.trim() && Object.values(valores).every((v) => v !== null && v >= 0);
+  const opcional = (t: string) => {
+    const v = lerNumero(t);
+    return v === null ? undefined : v;
+  };
   const conferencia = completo ? conferirCalorias(valores as { kcal: number; prot: number; carb: number; gord: number }) : null;
 
-  function lerTextoDoRotulo() {
-    const r = lerRotulo(rotulo);
+  function aplicarRotulo(r: RotuloLido, daFoto: boolean) {
     const p = r.por100;
-    if (p.kcal !== undefined) setKcal(n(p.kcal));
-    if (p.prot !== undefined) setProt(n(p.prot));
-    if (p.carb !== undefined) setCarb(n(p.carb));
-    if (p.gord !== undefined) setGord(n(p.gord));
+    const lidos = new Set<string>();
+    const por = (v: number | undefined, set: (x: string) => void, chave: string) => {
+      if (v === undefined) return;
+      set(n(v));
+      lidos.add(chave);
+    };
+    por(p.kcal, setKcal, 'kcal');
+    por(p.prot, setProt, 'prot');
+    por(p.carb, setCarb, 'carb');
+    por(p.gord, setGord, 'gord');
+    por(p.acucares, setAcucares, 'acucares');
+    por(p.acucaresAdic, setAcucaresAdic, 'acucaresAdic');
+    por(p.saturada, setSaturada, 'saturada');
+    por(p.trans, setTrans, 'trans');
+    por(p.fibra, setFibra, 'fibra');
+    por(p.sodio, setSodio, 'sodio');
+    if (r.porcaoGramas) {
+      setPorcao(n(r.porcaoGramas));
+      lidos.add('porcao');
+    }
+    if ([...lidos].some((k) => !['kcal', 'prot', 'carb', 'gord'].includes(k))) setVerMais(true);
+    if (daFoto) setLidosDaFoto(lidos);
     setBase(r.base);
     setFonte('rotulo');
-    const lidos = ['kcal', 'prot', 'carb', 'gord'].filter((k) => (p as Record<string, number | undefined>)[k] !== undefined).length;
+    return { r, lidos };
+  }
+
+  async function aoEscolherFoto(arquivo: File | undefined) {
+    if (!arquivo) return;
+    setFoto(URL.createObjectURL(arquivo));
+    setLendoFoto(0);
+    setMensagemFoto('');
+    try {
+      const texto = await lerTextoDaFoto(arquivo, (p) => setLendoFoto(p));
+      const lido = lerRotuloDaFoto(texto);
+      if (!lido.seguro) {
+        setLidosDaFoto(new Set());
+        setMensagemFoto('Não consegui ler os números da foto com segurança, então não preenchi nada. Digite olhando a foto acima, ou tire outra mais de perto e reta.');
+        return;
+      }
+      const { lidos } = aplicarRotulo(lido, true);
+      // o que a foto não leu com segurança fica em branco (não fica valor antigo de outra fonte)
+      if (!lidos.has('kcal')) setKcal('');
+      if (!lidos.has('prot')) setProt('');
+      if (!lidos.has('carb')) setCarb('');
+      if (!lidos.has('gord')) setGord('');
+      const quatro = ['kcal', 'prot', 'carb', 'gord'].filter((k) => lidos.has(k)).length;
+      setMensagemFoto(
+        quatro === 4
+          ? 'Li os 4 valores principais. Os números em laranja vieram da foto: confira cada um olhando a imagem.'
+          : `Li ${quatro} de 4 valores principais com segurança. Os em laranja vieram da foto; o que ficou em branco, digite olhando a imagem.`,
+      );
+    } catch {
+      setMensagemFoto('Não consegui abrir o leitor da foto agora (na primeira vez ele precisa de internet). Digite os valores olhando a foto.');
+    } finally {
+      setLendoFoto(null);
+    }
+  }
+
+  function lerTextoDoRotulo() {
+    const { r, lidos: lidosSet } = aplicarRotulo(lerRotulo(rotulo), false);
+    const p = r.por100;
+    const lidos = ['kcal', 'prot', 'carb', 'gord'].filter((k) => lidosSet.has(k) && (p as Record<string, number | undefined>)[k] !== undefined).length;
     if (r.porcaoGramas && !medidas.some((m) => m.nome === 'Porção do rótulo')) {
       setMedidas((m) => [...m, { nome: 'Porção do rótulo', gramas: r.porcaoGramas! }]);
     }
@@ -112,8 +190,19 @@ export function FormAlimento({ existente, nomeInicial, produtoOff, codigoBarras,
       fonte,
       base,
       por100: { kcal: valores.kcal!, prot: valores.prot!, carb: valores.carb!, gord: valores.gord! },
+      fibra: opcional(fibra),
+      extras: {
+        acucares: opcional(acucares),
+        acucaresAdic: opcional(acucaresAdic),
+        saturada: opcional(saturada),
+        trans: opcional(trans),
+        fibra: opcional(fibra),
+        sodio: opcional(sodio),
+      },
+      porcaoGramas: opcional(porcao),
       apelidos,
-      medidas,
+      medidas:
+        opcional(porcao) && !medidas.some((m) => /porç/i.test(m.nome)) ? [...medidas, { nome: '1 porção da embalagem', gramas: opcional(porcao)! }] : medidas,
       favorito,
       codigoBarras: codigo.replace(/\D/g, '') || undefined,
       ingredientes: ini?.ingredientes,
@@ -153,11 +242,43 @@ export function FormAlimento({ existente, nomeInicial, produtoOff, codigoBarras,
     >
       <div className="flex flex-col gap-4">
         {produtoOff && (
-          <p className="rounded-2xl bg-amarelo-claro p-3 text-[14px]">
-            Dados do Open Food Facts, uma base feita por voluntários. Confira com o rótulo da embalagem antes de salvar.
-            {produtoOff.incompleto && ' Faltam alguns valores.'}
-          </p>
+          <div className="rounded-2xl bg-amarelo-claro p-3 text-[14px] leading-snug">
+            {produtoOff.soPreparado ? (
+              <p>
+                A base de marcas (Open Food Facts) só tem os valores da bebida <strong>preparada</strong> deste produto, não do produto como vem na
+                embalagem. Fotografe a tabela ou cole o texto do rótulo para cadastrar os valores certos.
+              </p>
+            ) : produtoOff.incompleto ? (
+              <p>A base de marcas (Open Food Facts) não tem a tabela completa deste produto. Fotografe a tabela ou cole o texto do rótulo.</p>
+            ) : (
+              <p>Dados do Open Food Facts, uma base feita por voluntários. Confira com o rótulo da embalagem antes de salvar.</p>
+            )}
+            {produtoOff.avisos.map((a) => (
+              <p key={a} className="mt-1 flex items-start gap-1 font-semibold text-laranja-texto">
+                <CircleAlert size={15} className="mt-0.5 shrink-0" aria-hidden="true" /> {a}
+              </p>
+            ))}
+          </div>
         )}
+
+        <div className="rounded-2xl border border-borda p-3">
+          <label className="flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-verde text-[16px] font-semibold text-white active:bg-verde-escuro">
+            <Camera size={20} aria-hidden="true" /> Fotografar a tabela
+            <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => void aoEscolherFoto(e.target.files?.[0])} />
+          </label>
+          {foto && (
+            <div className="mt-2 max-h-[45vh] overflow-auto rounded-xl bg-cinza" style={{ touchAction: 'pan-x pan-y pinch-zoom' }}>
+              <img src={foto} alt="Foto da tabela nutricional" className="w-full" />
+            </div>
+          )}
+          {lendoFoto !== null && (
+            <p className="mt-2 text-[14px] text-texto2">
+              Lendo a foto… {Math.round(lendoFoto * 100)}%{lendoFoto === 0 ? ' (na primeira vez o leitor é baixado, uns 5 MB)' : ''}
+            </p>
+          )}
+          {mensagemFoto && lendoFoto === null && <p className="mt-2 text-[14px] font-semibold">{mensagemFoto}</p>}
+          {!foto && <p className="mt-2 text-[13px] text-texto2">Aponte para a tabela nutricional, bem de perto e reta. O app preenche o que conseguir ler, e você confere olhando a foto.</p>}
+        </div>
 
         {verRotulo ? (
           <div className="rounded-2xl bg-verde-claro p-3">
@@ -206,12 +327,56 @@ export function FormAlimento({ existente, nomeInicial, produtoOff, codigoBarras,
           />
         </div>
 
+        <p className="-mb-2 text-[13px] text-texto2">Na ordem do rótulo, por 100 {base}:</p>
         <div className="grid grid-cols-2 gap-3">
-          <CampoNumero rotulo="Calorias" valor={kcal} aoMudar={setKcal} sufixo="kcal" />
-          <CampoNumero rotulo="Proteína" valor={prot} aoMudar={setProt} sufixo="g" />
-          <CampoNumero rotulo="Carboidrato" valor={carb} aoMudar={setCarb} sufixo="g" />
-          <CampoNumero rotulo="Gordura" valor={gord} aoMudar={setGord} sufixo="g" />
+          {(
+            [
+              ['kcal', 'Valor energético', kcal, setKcal, 'kcal'],
+              ['carb', 'Carboidratos', carb, setCarb, 'g'],
+              ['prot', 'Proteínas', prot, setProt, 'g'],
+              ['gord', 'Gorduras totais', gord, setGord, 'g'],
+            ] as const
+          ).map(([chave, rotuloCampo, v, set, suf]) => (
+            <div key={chave} className={lidosDaFoto.has(chave) ? 'rounded-2xl ring-2 ring-laranja' : ''}>
+              <CampoNumero
+                rotulo={rotuloCampo}
+                valor={v}
+                aoMudar={(x) => {
+                  set(x);
+                  setLidosDaFoto((l) => {
+                    const c = new Set(l);
+                    c.delete(chave);
+                    return c;
+                  });
+                }}
+                sufixo={suf}
+              />
+            </div>
+          ))}
         </div>
+        <button type="button" onClick={() => setVerMais((x) => !x)} className="-mt-1 flex h-10 items-center gap-1 self-start text-[15px] font-semibold text-verde-escuro">
+          <ChevronDown size={17} className={verMais ? 'rotate-180' : ''} aria-hidden="true" /> Mais informações do rótulo
+        </button>
+        {verMais && (
+          <div className="grid grid-cols-2 gap-3">
+            {(
+              [
+                ['acucares', 'Açúcares totais', acucares, setAcucares, 'g'],
+                ['acucaresAdic', 'Açúcares adicionados', acucaresAdic, setAcucaresAdic, 'g'],
+                ['saturada', 'Gorduras saturadas', saturada, setSaturada, 'g'],
+                ['trans', 'Gorduras trans', trans, setTrans, 'g'],
+                ['fibra', 'Fibras', fibra, setFibra, 'g'],
+                ['sodio', 'Sódio', sodio, setSodio, 'mg'],
+                ['porcao', 'Porção da embalagem', porcao, setPorcao, base],
+              ] as const
+            ).map(([chave, rotuloCampo, v, set, suf]) => (
+              <div key={chave} className={lidosDaFoto.has(chave) ? 'rounded-2xl ring-2 ring-laranja' : ''}>
+                <CampoNumero rotulo={rotuloCampo} valor={v} aoMudar={(x) => set(x)} sufixo={suf} />
+              </div>
+            ))}
+            <p className="col-span-2 text-[13px] text-texto2">Opcional. Vazio quer dizer “não informado”; aparece como “—” na tabela do alimento.</p>
+          </div>
+        )}
         {conferencia && (
           <p className={`rounded-xl p-3 text-[14px] ${conferencia.ok ? 'bg-cinza text-texto2' : 'bg-amarelo-claro text-laranja-texto'}`}>
             {conferencia.ok

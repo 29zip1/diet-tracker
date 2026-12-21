@@ -9,6 +9,8 @@ import { somarMacros } from '../services/quantidade';
 import { somarDias } from '../services/datas';
 import { diaMes, inteiro, gramas as fmtG } from '../services/formato';
 import { Botao, Folha, Segmentos, Vazio } from './ui';
+import { useNomes } from '../hooks/useNomes';
+import { nomeParaMostrar } from '../services/nomes';
 
 interface Grupo {
   chave: string;
@@ -19,7 +21,7 @@ interface Grupo {
 
 function resumo(itens: ItemSalvo[]): string {
   const t = somarMacros(itens.map((i) => i.macros));
-  return `${itens.length} ${itens.length === 1 ? 'item' : 'itens'} · ${inteiro(t.kcal)} kcal · P ${fmtG(t.prot)} g`;
+  return `${inteiro(t.kcal)} kcal · P ${fmtG(t.prot)} g · C ${fmtG(t.carb)} g · G ${fmtG(t.gord)} g`;
 }
 
 function porRefeicao(lista: Registro[], prefixo: string): Grupo[] {
@@ -42,6 +44,7 @@ export function Repetir({
   aoSalvo: (ids: string[], refeicao: Refeicao) => void;
 }) {
   const [destino, setDestino] = useState<Refeicao>(refeicaoInicial);
+  const nomes = useNomes();
   const [outroDia, setOutroDia] = useState(somarDias(data, -2));
   const ontem = somarDias(data, -1);
   const gruposOntem = useLive(async () => porRefeicao(await db.registros.where('data').equals(ontem).toArray(), 'ontem'), [ontem], [] as Grupo[]);
@@ -71,7 +74,7 @@ export function Repetir({
               <div className="min-w-0">
                 <div className="text-[16px] font-semibold">{g.titulo}</div>
                 <div className="numeros text-[13px] text-texto2">{resumo(g.itens)}</div>
-                <div className="mt-1 text-[13px] leading-snug text-texto2">{g.itens.map((i) => i.nome.split(',')[0]).join(' · ')}</div>
+                <div className="mt-1 text-[13px] leading-snug text-texto2">{g.itens.map((i) => nomeParaMostrar(i.ref, i.nome, nomes)).join(' · ')}</div>
               </div>
               <div className="flex shrink-0 items-center gap-1">
                 {g.salvaId && (
@@ -95,7 +98,7 @@ export function Repetir({
       <Segmentos rotulo="Refeição de destino" valor={destino} aoMudar={setDestino} opcoes={REFEICOES.map((r) => ({ valor: r, texto: NOME_REFEICAO[r] }))} />
 
       <h3 className="mb-2 mt-5 text-[14px] font-semibold uppercase tracking-wide text-texto2">Refeições salvas</h3>
-      <Lista grupos={salvas} vazio="Para salvar uma refeição, abra uma refeição na tela Hoje e toque em “Salvar refeição”." />
+      <Lista grupos={salvas} vazio="Monte refeições em Metas > Refeições salvas, ou abra uma refeição na tela Hoje e toque em “Salvar refeição”." />
 
       <h3 className="mb-2 mt-5 text-[14px] font-semibold uppercase tracking-wide text-texto2">Ontem ({diaMes(ontem)})</h3>
       <Lista grupos={gruposOntem} vazio="Nada registrado ontem." />
